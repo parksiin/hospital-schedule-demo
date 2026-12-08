@@ -266,7 +266,9 @@ function changeRows() {
   }
   return [...grouped.values()];
 }
+let lastRenderedStart;
 function render() {
+  lastRenderedStart = byId('from').value;
   const days=selectedDates();
   renderCalendar(days);
   renderEditor(days);
@@ -329,7 +331,17 @@ byId('weekdays').onclick=event=>{
   if (repeat.has(index)) repeat.delete(index); else repeat.add(index);
   resetDraft(); render();
 };
-byId('from').onchange=byId('to').onchange=()=>{picked.clear();resetDraft();render();};
+function renderChangedPeriod() {
+  picked.clear();
+  resetDraft();
+  render();
+}
+byId('from').onchange = () => {
+  if (byId('from').value === lastRenderedStart) return;
+  byId('to').value = '';
+  renderChangedPeriod();
+};
+byId('to').onchange = renderChangedPeriod;
 byId('presets').onclick=event=>{
   const button=event.target.closest('[data-period]');
   if (!button) return;
