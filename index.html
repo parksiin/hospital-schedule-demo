@@ -13,7 +13,6 @@ main{padding:19px 40px 104px}.filters{display:flex;gap:8px;margin-bottom:20px}.f
 footer{position:fixed;bottom:0;left:0;right:0;min-height:80px;justify-content:space-between;z-index:2}
 footer.is-hidden{visibility:hidden}
 footer .row,.history-actions{gap:8px}
-footer button:disabled,.history-actions button:disabled{background:#c3cee1;border-color:#c3cee1}
 footer button,.history-actions button{font-size:16px;min-height:48px;padding:0 12px;border-radius:6px}
 .primary{color:white;background:var(--blue);border-color:var(--blue)}
 #history-link{border-color:transparent}
@@ -32,13 +31,18 @@ footer button,.history-actions button{font-size:16px;min-height:48px;padding:0 1
 #hospital-list th:last-child,#hospital-list td:last-child{text-align:right}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line)}th{background:#eef1f5}tbody tr:last-child td{border-bottom:0}[hidden]{display:none!important}
 @media(max-width:1050px){header nav{gap:10px}header,footer,main{padding-inline:20px}header select{display:none}.calendar-head .row{gap:14px}}@media(max-width:760px){.layout{grid-template-columns:1fr}header nav,.profile,.logout,.name{display:none}.calendar-card{padding:10px}.day{padding:4px;min-height:86px}.tag,.mark{font-size:10px}.legend{font-size:13px;gap:10px}.filters select:last-child{min-width:0}footer{flex-wrap:wrap;gap:4px;padding:8px 12px}}
-/* Figma Chip, small and medium Hover variants (8134:1537, 8134:1539). */
+/* Figma Chip states (8134:1540). */
 @media (hover: hover) {
-  :is([data-period], [data-weekday], [data-kind]):enabled:not([aria-pressed="true"]):hover {
+  :is([data-period], [data-weekday], [data-kind]):enabled:not(:active, [aria-pressed="true"]):hover {
     background-color: #f3f9ff;
     border-color: #c7d1e2;
     color: #0a0e14;
   }
+}
+:is([data-period], [data-weekday], [data-kind]):enabled:is(:active, [aria-pressed="true"]) {
+  background-color: #f3f9ff;
+  border-color: #215feb;
+  color: #1e4fd3;
 }
 .panel:has(.item-actions) .editor { padding-bottom: 0; }
 .item-actions {
@@ -46,7 +50,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;bor
   background: #fff;
   border-radius: 0 0 8px 8px;
 }
-.item-actions .action { margin-top: 0; padding-inline: 12px; }
+.item-actions > button { flex: 1; padding-inline: 12px; }
 @media (min-width: 761px) {
   .calendar-card {
     position: sticky;
@@ -58,6 +62,42 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;bor
     z-index: 1;
   }
 }
+/* Figma Button states (81:3513). */
+@media (hover: hover) {
+  :is([data-state], [data-item-state], #back-to-list, #body-cancel, #cancel):enabled:hover {
+    background-color: #f0f3f7;
+    color: #0a0e14;
+  }
+  :is(#body-save, #save):enabled:hover {
+    background-color: #1e4fd3;
+    border-color: #1e4fd3;
+  }
+}
+:is([data-state], [data-item-state], #back-to-list, #body-cancel, #cancel):enabled:active {
+  background-color: #e0e5ef;
+  color: #0a0e14;
+}
+:is(#body-save, #save):enabled:active {
+  background-color: #1d3eb2;
+  border-color: #1d3eb2;
+}
+:is([data-period], [data-weekday], [data-kind], [data-state], [data-item-state], #body-cancel, #cancel, #body-save, #save):disabled {
+  background-color: #c7d1e2;
+  border-color: transparent;
+  color: #8c9bb3;
+}
+#select-all {
+  min-height: 24px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: #0a0e14;
+}
+@media (hover: hover) {
+  #select-all:enabled:hover { background: #f0f3f7; }
+}
+#select-all:enabled:active { background: #e0e5ef; }
+#select-all:disabled { color: #8c9bb3; }
 </style>
 </head>
 <body>
@@ -131,7 +171,7 @@ const firstWeekday = date(keyOf(todayYear,todayMonth,1)).getUTCDay();
 const sampleFriday = keyOf(todayYear,todayMonth,15+(5-firstWeekday+7)%7);
 const sampleMonday = keyOf(todayYear,todayMonth,22+(1-firstWeekday+7)%7);
 let saved = {}, pending = new Map();
-const picked = new Set(), repeat = new Set(), draft = new Map();
+const picked = new Set(), repeat = new Set(), itemSelection = new Set(), partialItemSelection = new Set();
 const expandedDates = new Set();
 try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch {}
 function baseline(key) {
@@ -160,7 +200,8 @@ function selectedDates() {
   }
   return days;
 }
-function resetDraft() { draft.clear(); query=''; }
+let itemSelectionScope = null;
+function resetDraft() { itemSelection.clear(); itemSelectionScope=null; query=''; }
 function clearSelection() {
   picked.clear(); repeat.clear(); resetDraft(); kind='';
   byId('from').value=byId('to').value='';
@@ -181,6 +222,7 @@ function renderCalendar(days) {
   const count = new Date(Date.UTC(year,month,0)).getUTCDate();
   const cells = Math.ceil((first+count)/7)*7;
   const selected = new Set(days);
+  const startPreview = byId('to').value ? '' : byId('from').value;
   let html = weekdays.map((name,i)=>`<div class="weekday ${weekdayClass(i)}">${name}</div>`).join('');
   for (let i=0;i<cells;i++) {
     const number=i-first+1, key=keyOf(year,month,number), visible=number>=1 && number<=count;
@@ -189,6 +231,7 @@ function renderCalendar(days) {
       continue;
     }
     const current=state(key), active=selected.has(key), changed=pending.has(key);
+    const preview = key === startPreview;
     const labels = itemLabels(current.items);
     const hasMore = !current.holiday && !current.close && labels.length > 2;
     const expanded = hasMore && expandedDates.has(key);
@@ -199,14 +242,14 @@ function renderCalendar(days) {
         `<span id="extra-${key}" ${expanded?'':'hidden'}>${tags(labels.slice(2))}</span>` : '');
     const toggle = hasMore ?
       `<button class="more" data-more="${key}" aria-controls="extra-${key}" aria-expanded="${expanded}" aria-label="${short(key)} 검사 마감 ${expanded?'접기':'더보기'}">${expanded?'접기':'외 '+(labels.length-2)+'건 더보기'}</button>` : '';
-    html+=`<div class="day day-cell ${changed?'pending':''} ${active?'selected':''}"><button class="day-select" data-day="${key}" aria-pressed="${active}"><span class="day-top"><span class="${weekdayClass(i%7)}">${number}</span>${key===today?'<span class="tag today">오늘</span>':''}${active?'<span class="mark selected-mark" aria-hidden="true">✓</span>':changed?'<span class="mark">변경됨</span>':''}</span>${badge}</button>${toggle}</div>`;
+    html+=`<div class="day day-cell ${changed?'pending':''} ${active || preview?'selected':''}"><button class="day-select" data-day="${key}" aria-pressed="${active}"><span class="day-top"><span class="${weekdayClass(i%7)}">${number}</span>${key===today?'<span class="tag today">오늘</span>':''}${active?'<span class="mark selected-mark" aria-hidden="true">✓</span>':preview?'<span class="mark selected-mark" style="font-size:12px">시작일</span>':changed?'<span class="mark">변경됨</span>':''}</span>${badge}</button>${toggle}</div>`;
   }
   byId('calendar').innerHTML=html;
 }
 function renderEditor(days) {
   byId('kinds').innerHTML=Object.entries(kinds).map(([value,label])=>`<button data-kind="${value}" aria-pressed="${kind===value}">${label}</button>`).join('');
   const editor=byId('editor');
-  byId('apply')?.closest('.item-actions').remove();
+  document.querySelector('.item-actions')?.remove();
   if (!kind) { editor.innerHTML=''; return; }
   if (kind!=='item') {
     const canSet=days.some(key=>!state(key)[kind] && (kind==='holiday'||!state(key).holiday));
@@ -214,84 +257,94 @@ function renderEditor(days) {
     editor.innerHTML=`<p>선택한 날짜의 ${kinds[kind]}을 설정하거나 해제합니다.</p><div class="row"><button class="outlined" data-state="set" ${canSet?'':'disabled'}>설정</button><button class="outlined" data-state="release" ${canRelease?'':'disabled'}>해제</button></div>`;
     return;
   }
-  const single=days.length===1;
   const eligible=days.filter(key=>!state(key).holiday&&!state(key).close);
-  editor.innerHTML=`<p>${single?'체크하면 검사 마감을 설정하고 기존 체크를 풀면 해제합니다.':'선택한 검사는 아직 마감되지 않은 날짜에만 추가됩니다. 해제하려면 날짜를 하나만 선택하세요.'}</p>
+  const scope = eligible.join(',');
+  if (itemSelectionScope !== scope) {
+    itemSelection.clear();
+    partialItemSelection.clear();
+    for (const item of Object.values(tests).flat()) {
+      const count = eligible.filter(key=>state(key).items.includes(item)).length;
+      if (count && count===eligible.length) itemSelection.add(item);
+      else if (count) partialItemSelection.add(item);
+    }
+    itemSelectionScope = scope;
+  }
+  editor.innerHTML=`<p>검사를 선택한 뒤 마감을 설정하거나 해제하세요.</p>
     ${days.length>1?`<small>선택한 날짜 ${days.map(short).join(', ')}</small>`:''}
     ${days.length!==eligible.length?'<p><small>휴일과 마감 날짜는 검사 편집에서 제외됩니다.</small></p>':''}
-    <input id="search" type="search" placeholder="검사 항목 검색" aria-label="검사 항목 검색"><div class="checks" id="checks"></div>`;
-  byId('status').insertAdjacentHTML('beforebegin', `<div class="item-actions"><button class="outlined action" id="apply">${single?'변경 적용':'선택 항목 마감 추가'}</button></div>`);
+    <input id="search" type="search" placeholder="검사 항목 검색" aria-label="검사 항목 검색">
+    <div><button type="button" id="select-all">전체 선택</button></div>
+    <div class="checks" id="checks"></div>`;
+  byId('status').insertAdjacentHTML('beforebegin', `<div class="row item-actions">
+    <button class="outlined" data-item-state="set">설정</button>
+    <button class="outlined" data-item-state="release">해제</button></div>`);
   byId('search').value=query;
-  byId('search').oninput=event=>{query=event.target.value;renderChecks(days,eligible);};
-  byId('apply').onclick=()=>applyItems(eligible);
-  renderChecks(days,eligible);
+  byId('search').oninput=event=>{query=event.target.value;renderChecks(eligible);};
+  for (const button of document.querySelectorAll('[data-item-state]')) {
+    button.onclick=()=>applyItems(eligible,button.dataset.itemState==='set');
+  }
+  renderChecks(eligible);
 }
-function renderChecks(days,eligible,focusItem) {
-  const single=days.length===1;
-  const list=byId('checks');
+function renderChecks(eligible,focusItem) {
+  const testsList = Object.values(tests).flat();
+  const allSelected = testsList.every(item=>itemSelection.has(item));
+  const selectAll = byId('select-all');
+  selectAll.textContent = allSelected ? '전체 선택 해제' : '전체 선택';
+  selectAll.disabled = !eligible.length;
+  selectAll.onclick = () => {
+    itemSelection.clear();
+    partialItemSelection.clear();
+    if (!allSelected) for (const item of testsList) itemSelection.add(item);
+    renderChecks(eligible);
+  };
+  const list = byId('checks');
   list.replaceChildren();
-  for (const [group,items] of Object.entries(tests)) {
-    const term=query.trim();
-    const shown=group.includes(term) ? items : items.filter(item=>item.includes(term));
-    if (!shown.length) continue;
-    const entries=items.map(item=>{
-      const closed=eligible.filter(key=>state(key).items.includes(item));
-      const all=eligible.length>0 && closed.length===eligible.length;
-      return {item,closed,all,checked:draft.get(item)??all};
-    });
-    const groupInput=document.createElement('input');
-    groupInput.type='checkbox';
-    groupInput.checked=entries.every(entry=>entry.checked);
-    groupInput.indeterminate=!groupInput.checked && entries.some(entry=>entry.checked || entry.closed.length && !draft.has(entry.item));
-    groupInput.disabled=!eligible.length || (!single && entries.every(entry=>entry.all));
-    const heading=document.createElement('label');
-    heading.className='check group';
-    const groupName=document.createElement('span'); groupName.textContent=group+' ('+items.length+')';
-    heading.append(groupInput,groupName); list.append(heading);
-    if (focusItem===group) groupInput.focus();
-    groupInput.onchange=()=>{
-      for (const {item,all} of entries) {
-        if (!single && all) continue;
-        if (groupInput.checked===all) draft.delete(item);
-        else draft.set(item,groupInput.checked);
+  function checkboxRow(name, members, isGroup, status='') {
+    const row = document.createElement('label');
+    row.className = isGroup ? 'check group' : 'check';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = members.every(item=>itemSelection.has(item));
+    input.indeterminate = !input.checked && members.some(item=>itemSelection.has(item) || partialItemSelection.has(item));
+    input.disabled = !eligible.length;
+    const label = document.createElement('span');
+    label.textContent = name;
+    const meta = document.createElement('small');
+    meta.textContent = status;
+    row.append(input,label,meta);
+    list.append(row);
+    if (focusItem===name) input.focus();
+    input.onchange = () => {
+      for (const item of members) {
+        partialItemSelection.delete(item);
+        if (input.checked) itemSelection.add(item);
+        else itemSelection.delete(item);
       }
-      renderChecks(days,eligible,group);
+      renderChecks(eligible,name);
     };
-    for (const {item,closed,all,checked} of entries.filter(entry=>shown.includes(entry.item))) {
-      const row=document.createElement('label');
-      row.className='check';
-      const input=document.createElement('input');
-      input.type='checkbox';
-      input.checked=checked;
-      input.indeterminate=!single && !draft.has(item) && !all && closed.length>0;
-      input.disabled=!eligible.length || (!single && all);
-      const label=document.createElement('span'); label.textContent=item;
-      const meta=document.createElement('small');
-      if (!single) {
-        if (draft.has(item)) meta.textContent='추가 예정 '+(eligible.length-closed.length)+'일';
-        else if (all) meta.textContent='모두 마감';
-        else if (closed.length) meta.textContent=closed.map(short).join(', ')+'만 마감';
-        else meta.textContent='미마감';
-      }
-      input.onchange=()=>{
-        if (single) {
-          if (input.checked===all) draft.delete(item);
-          else draft.set(item,input.checked);
-        } else if (draft.has(item)) draft.delete(item);
-        else draft.set(item,true);
-        renderChecks(days,eligible,item);
-      };
-      row.append(input,label,meta); list.append(row);
-      if (focusItem===item) input.focus();
+  }
+  for (const [group,items] of Object.entries(tests)) {
+    const term = query.trim();
+    const shown = group.includes(term) ? items : items.filter(item=>item.includes(term));
+    if (!shown.length) continue;
+    checkboxRow(group+' ('+items.length+')',items,true);
+    for (const item of shown) {
+      const closed = eligible.filter(day=>state(day).items.includes(item));
+      const status = !eligible.length ? '' : !closed.length ? '미마감' :
+        closed.length===eligible.length ? (eligible.length===1?'마감':'모두 마감') : closed.map(short).join(', ')+'만 마감';
+      checkboxRow(item,[item],false,status);
     }
   }
-  if (!list.children.length) list.textContent='검색 결과가 없습니다.';
-  byId('apply').disabled=!eligible.length || !draft.size;
+  if (!list.children.length) list.textContent = '검색 결과가 없습니다.';
+  for (const button of document.querySelectorAll('[data-item-state]')) {
+    const setting = button.dataset.itemState==='set';
+    button.disabled = !eligible.some(key=>[...itemSelection].some(item=>state(key).items.includes(item)!==setting));
+  }
 }
-function applyItems(eligible) {
+function applyItems(eligible,enabled) {
   for (const key of eligible) {
     const current=state(key), items=new Set(current.items);
-    for (const [item,enabled] of draft) {
+    for (const item of itemSelection) {
       if (enabled) items.add(item);
       else items.delete(item);
     }
@@ -401,6 +454,11 @@ function renderChangedPeriod() {
 byId('from').onchange = () => {
   if (byId('from').value === lastRenderedStart) return;
   byId('to').value = '';
+  const start = byId('from').value;
+  if (start >= firstDate && start <= lastDate) {
+    year = Number(start.slice(0,4));
+    month = Number(start.slice(5,7));
+  }
   renderChangedPeriod();
 };
 byId('to').onchange = renderChangedPeriod;
